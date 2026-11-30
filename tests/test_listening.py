@@ -30,6 +30,21 @@ class ListeningTests(unittest.TestCase):
         Image.new('RGB',(128,128),color).save(out,'JPEG')
         return base64.b64encode(out.getvalue()).decode()
 
+    def test_cover_verification_does_not_hold_library_lock(self):
+        import threading
+        lock_available=[]
+        def verify(ids):
+            def other_request():
+                acquired=self.store.lock.acquire(timeout=1)
+                lock_available.append(acquired)
+                if acquired:self.store.lock.release()
+            thread=threading.Thread(target=other_request)
+            thread.start();thread.join(timeout=2)
+            return [{**TRACK,'id':ids[0]}]
+        with patch.object(self.store.sources,'selected',side_effect=verify):
+            set_artwork(self.store,'qb:172',self.image('blue'))
+        self.assertEqual(lock_available,[True])
+
     def test_album_substitutes_its_own_audio_edition(self):
         from unittest.mock import Mock
         client=Mock()

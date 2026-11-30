@@ -8,16 +8,17 @@
   <link rel="icon" type="image/png" sizes="48x48" href="/static/brand/lincktendo-48.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/brand/lincktendo-180.png">
 
-  <link rel="stylesheet" href="/static/style.css?v=0122"><link rel="stylesheet" href="/static/sources.css?v=0122"><script defer src="/static/app.js?v=0122"></script><script defer src="/static/sources.js?v=0122"></script><script defer src="/static/artists.js?v=0122"></script><script defer src="/static/profile.js?v=0122"></script><script defer src="/static/automation.js?v=0122"></script><script defer src="/static/navigation.js?v=0122"></script><script defer src="/static/media.js?v=0122"></script><script defer src="/static/selection.js?v=0122"></script>
-  <script defer src="/static/discovery.js?v=0122"></script><script defer src="/static/source-options.js?v=0122"></script>
-  <link rel="stylesheet" href="/static/records.css?v=0122"><script defer src="/static/records.js?v=0122"></script><script defer src="/static/artwork.js?v=0122"></script>
+  <link rel="stylesheet" href="/static/style.css?v=0122"><link rel="stylesheet" href="/static/sources.css?v=0122"><script defer src="/static/app.js?v=0123-qcookies12"></script><script defer src="/static/sources.js?v=0123-qcookies12"></script><script defer src="/static/artists.js?v=0122"></script><script defer src="/static/profile.js?v=0122"></script><script defer src="/static/automation.js?v=0122"></script><script defer src="/static/navigation.js?v=0122"></script><script defer src="/static/media.js?v=0122"></script><script defer src="/static/selection.js?v=0122"></script>
+  <script defer src="/static/discovery.js?v=0123-qcookies12"></script><script defer src="/static/source-options.js?v=0123-qcookies12"></script>
+  <link rel="stylesheet" href="/static/records.css?v=0122-group6"><script defer src="/static/records.js?v=0123-qcookies12"></script><script defer src="/static/artwork.js?v=0122"></script>
   <link rel="stylesheet" href="/static/downloads.css?v=0122"><link rel="stylesheet" href="/static/transport.css?v=0122"><link rel="stylesheet" href="/static/collection.css?v=0122"><link rel="stylesheet" href="/static/ux.css?v=0122">
-  <script defer src="/static/downloads.js?v=0122"></script><script defer src="/static/collection.js?v=0122"></script><script defer src="/static/transport.js?v=0122"></script><script defer src="/static/ux.js?v=0122"></script>
+  <script defer src="/static/downloads.js?v=0123-qcookies12"></script><script defer src="/static/collection.js?v=0122"></script><script defer src="/static/transport.js?v=0122"></script><script defer src="/static/ux.js?v=0122"></script>
   <link rel="stylesheet" href="/static/brand-motion.css?v=0122"><script defer src="/static/brand-motion.js?v=0122"></script>
   <link rel="stylesheet" href="/static/rotation.css?v=0122"><script defer src="/static/rotation.js?v=0122"></script>
   <link rel="stylesheet" href="/static/navigation.css?v=0122">
   <link rel="stylesheet" href="/static/menus.css?v=0122"><script defer src="/static/menus.js?v=0122"></script>
   <link rel="stylesheet" href="/static/recommendations.css?v=0122"><script defer src="/static/recommendations.js?v=0122"></script>
+  <script defer src="/static/qobuz-session-export.js?v=0123-qcookies12"></script>
 </head>
 <body>
   <a class="skip" href="#main">Saltar al contenido</a>
@@ -56,8 +57,14 @@
           <button type="button" class="text-action" id="html-clear" hidden>Borrar referencias HTML</button></article>
         <article class="source-box" data-source="qobuz"><header></header>
           <h3 data-platform="qobuz">Qobuz</h3><p>Guardá la mejor versión disponible en tu cuenta o elegí MP3.</p><p class="local-note" data-local-note hidden>Para conectar tu cuenta, abrí Music Ingest en localhost desde la computadora del servidor.</p><small id="qobuz-state"></small>
+          <p>Exportá la sesión desde <a href="https://play.qobuz.com/discover" target="_blank" rel="noopener noreferrer">https://play.qobuz.com/discover</a>, con tu cuenta iniciada. Si las cookies comunes no conectan el audio, usá el exportador de sesión de abajo.</p>
           <label class="file-control"><span>Cargar mis cookies .txt</span><input id="qobuz-file" type="file" disabled accept=".txt,text/plain" aria-label="Cargar cookies de Qobuz"></label>
-          <button type="button" id="qobuz-sync" class="text-action" hidden>Actualizar pistas</button>
+
+          <details class="help-details" id="qobuz-session-export-help"><summary>Exportar sesión de audio sin contraseña</summary>
+            <p>El exportador común de cookies puede omitir la sesión del reproductor de Qobuz. Este marcador guarda solo esa sesión en un archivo compatible con «Cargar mis cookies .txt».</p>
+            <ol><li>Arrastrá <a class="quiet" data-qobuz-session-export draggable="true" href="#qobuz-session-export-help">Exportar audio Qobuz</a> a la barra de marcadores del navegador (Ctrl + Shift + B).</li><li>Abrí <a href="https://play.qobuz.com/discover" target="_blank" rel="noopener noreferrer">https://play.qobuz.com/discover</a> con tu sesión iniciada y usá ese marcador.</li><li>Cargá aquí el archivo <strong>qobuz-audio.cookies.txt</strong> que se descargó.</li></ol>
+            <small>El marcador no envía datos a ningún servidor. El archivo contiene una credencial de sesión: mantenelo privado. Music Ingest la verificará directamente con Qobuz.</small><p id="qobuz-export-status" role="status"></p>
+          </details>
           <button type="button" class="text-action" id="qobuz-clear" hidden>Desconectar Qobuz</button><div class="source-import"><label class="file-control"><span>Subir HTML</span><input type="file" data-page-file="qobuz" accept=".html,.htm" aria-label="Importar HTML de Qobuz"></label></div><small id="q-page-count"></small><button type="button" class="text-action" data-remove-page="qobuz" hidden>Borrar referencias HTML</button></article>
 
       </div><p id="source-status" class="inline-status" role="status" aria-live="polite"></p>
@@ -71,7 +78,7 @@
 
       <div class="search-options"><fieldset class="segmented"><legend class="sr-only">Tipo de búsqueda</legend><label><input type="radio" name="kind" value="songs" checked><span>Canciones</span></label><label><input type="radio" name="kind" value="albums"><span>Álbumes</span></label><label><input type="radio" name="kind" value="artists"><span>Artistas</span></label></fieldset><span class="search-hint">Buscamos en YouTube Music (Google) y en el contenido indexado de tus otras fuentes.</span></div>
       <div id="artist-panel" hidden></div>
-      <div class="section-head" id="results-heading"><h2 id="results-title">Empezá con una canción</h2><span id="results-meta"></span></div>
+      <div class="section-head" id="results-heading"><h2 id="results-title">Empezá con una canción</h2><div class="search-result-options"><label><input type="checkbox" id="group-search-sources" checked> Agrupar por fuente</label><span id="results-meta"></span></div></div>
       <div id="search-status" class="inline-status" role="status" aria-live="polite"></div>
       <div id="results" class="record-grid"></div>
       <div id="welcome" class="welcome"><div class="step"><span>01</span><div><h3>Encontrala</h3><p>Buscá por nombre o pegá un enlace.</p></div></div><div class="step"><span>02</span><div><h3>Revisala</h3><p>Elegí las pistas y comprobá la portada.</p></div></div><div class="step"><span>03</span><div><h3>Guardala</h3><p>Tus archivos, listos para escuchar.</p></div></div></div>
@@ -139,7 +146,8 @@
     <div id="platform-options-body"></div><p id="platform-options-status" class="inline-status" role="status"></p>
   </dialog>
   <dialog id="add-dialog" data-light-dismiss aria-labelledby="add-title"><div class="dialog-top"><h2 id="add-title">Agregar fuente</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Cerrar">×</button></form></div><p>Elegí una plataforma o pegá su dirección. Podés probar un enlace directamente en la barra de búsqueda.</p><form id="source-add-form"><fieldset class="source-picker"><legend>Plataforma</legend><div id="source-choices"></div></fieldset><label id="custom-source-wrap" hidden>Dirección del sitio<input id="source-site" placeholder="https://…" type="url"></label><p>Los formatos disponibles dependen de la pista.</p><p id="add-error" role="status"></p><button class="primary" type="submit">Agregar fuente</button></form></dialog>
-  <dialog id="ref-dialog" data-light-dismiss aria-labelledby="ref-title"><div class="dialog-top"><h2 id="ref-title"></h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Cerrar">×</button></form></div><p id="ref-copy"></p><div class="row-actions"><button id="ref-search" class="primary" type="button">Buscar en mi música</button><a id="ref-site" class="quiet" target="_blank" rel="noopener noreferrer">Abrir en Qobuz ↗</a></div></dialog>
+  <dialog id="ref-dialog" data-light-dismiss aria-labelledby="ref-title"><div class="dialog-top"><h2 id="ref-title"></h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Cerrar">×</button></form></div><p id="ref-copy"></p><div id="ref-tracks"></div><div class="row-actions"><button id="ref-search" class="primary" type="button">Buscar en mi música</button><a id="ref-site" class="quiet" target="_blank" rel="noopener noreferrer">Abrir en Qobuz ↗</a></div></dialog>
+
   <dialog id="source-help" aria-labelledby="source-help-title">
     <div class="dialog-top"><h2 id="source-help-title"></h2><button id="help-close" type="button" class="icon-button" aria-label="Cerrar ayuda">×</button></div>
     <div class="guide-progress" aria-hidden="true"><i></i><i></i><i></i></div>

@@ -20,6 +20,7 @@
 !storage.py
 !source_sessions.py
 !qobuz_store.py
+!qobuz_catalog.py
 !music_home.py
 !source_catalog.py
 !public_audio_worker.py
@@ -47,3 +48,4 @@
 !tools/
 !tools/image_inventory.py
 !tools/yt-dlp-release-public.gpg
+!qobuz_audio.py

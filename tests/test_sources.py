@@ -45,7 +45,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(self.s.describe([SONG])[0]['output_format'], 'mp3')
         self.index()
         self.assertEqual(self.s.describe([SONG])[0]['output_format'], 'flac')
-        extra = {**SONG, 'id': 'fixture_B02', 'title': 'Otra canción'}
+        extra = {**SONG, 'id': 'fixture_B02', 'title': 'Otra canciÃ³n'}
         self.store.enqueue([SONG, extra], 'auto')
         self.s.set_option('best_quality', False)
         self.assertEqual(self.store.jobs()['items'][0]['formats'], ['flac', 'mp3'])
@@ -70,9 +70,130 @@ class SourceTests(unittest.TestCase):
             self.s.plan([track], 'flac')
         self.assertEqual(self.s.purchases.album_preview(catalog_id='8')['tracks'][0]['id'], QID)
 
+    def test_qobuz_album_only_queues_files_from_the_account(self):
+        from qobuz_catalog import card, download_preview
+        album = {'id': '8', 'title': 'Amanecer', 'artist': {'name': SONG['artist']}}
+        rows = [card(self.store.catalog, {'id': n, 'title': title}, 'song', album)
+                for n, title in [(171, SONG['title']), (172, 'Otra canciÃ³n')]]
+        data = {**card(self.store.catalog, album, 'album'), 'tracks': rows}
+        with patch('qobuz_catalog.detail', return_value=data), patch.object(self.store.catalog, 'search') as search:
+            empty = download_preview(self.store, 'album', '8')
+            self.assertEqual(empty['tracks'], [])
+            self.assertEqual(len(empty['unavailable']), 2)
+            self.index()
+            result = download_preview(self.store, 'album', '8')
+            self.assertEqual([(t['id'], t['output_format']) for t in result['tracks']], [(QID, 'flac')])
+            self.assertEqual([t['title'] for t in result['unavailable']], ['Otra canciÃ³n'])
+            album_card = {**data, 'tracks_count': 2}
+            self.assertNotIn('format', self.s.describe([album_card])[0])
+            self.assertEqual(self.s.describe([{**album_card, 'tracks_count': 1}])[0]['format'], 'flac')
+            search.assert_not_called()
+
+    def test_qobuz_playback_keeps_its_source(self):
+        from qobuz_catalog import playback_match
+        with patch.object(self.store.catalog, 'search') as search:
+            with self.assertRaisesRegex(UserError, 'cookies'):
+                playback_match(self.store, '172')
+            search.assert_not_called()
+
+    def test_native_qobuz_audio_reaches_preview_and_queue(self):
+        from qobuz_catalog import download_preview
+        track = {**SONG, 'id':'qb:172', 'source':'qobuz', 'native_format':'FLAC', 'qobuz_audio':True}
+        with patch.object(self.s.audio, 'get', return_value=track):
+            with patch('qobuz_catalog.detail', return_value={**track, 'url':'https://play.qobuz.com/track/172'}):
+                preview = download_preview(self.store, 'track', '172')
+            self.assertEqual(preview['tracks'][0]['output_format'], 'flac')
+            plan = self.s.plan(self.s.selected(['qb:172']), 'auto')
+            self.assertTrue(plan[0]['qobuz_audio'])
+            self.assertEqual(plan[0]['provider'], 'Qobuz')
+            with patch.object(self.s.audio,'download') as native, patch.object(self.s.purchases,'download') as purchased:
+                self.s.download_qobuz(plan[0], Path('fixture.flac'), lambda value:None)
+                native.assert_called_once()
+                purchased.assert_not_called()
+
+    def test_native_qobuz_cookies_are_verified_and_disconnect_invalidates(self):
+        token = 'fixture_token_has_more_than_twenty_characters'
+        self.s.change_session('qobuz', '.qobuz.com\tTRUE\t/\tTRUE\t0\tuser_auth_token\t'+token)
+        self.assertFalse(self.s.settings()['qobuz_audio'])
+        with patch('qobuz_audio.application',return_value=('test-app',['secret'])), patch('qobuz_audio.request',return_value=(200,{'id':123})) as call:
+            self.s.audio.session()
+        call.assert_called_once_with('user/get','test-app',token)
+        self.assertEqual(self.s.vault.read('qobuz_audio_session'),{'token':token, 'method':'cookies'})
+        self.assertTrue(self.s.settings()['qobuz_audio'])
+        from listening import audio_cache
+        before=audio_cache(self.store,'qb:172','flac')
+        self.s.change_session('qobuz')
+        self.assertFalse(self.s.settings()['qobuz_audio'])
+        self.assertNotEqual(before,audio_cache(self.store,'qb:172','flac'))
+        with self.assertRaises(UserError):
+            self.s.audio.session()
+
+    def test_qobuz_connection_does_not_undo_a_disconnect(self):
+        self.s.change_session('qobuz', '.qobuz.com\tTRUE\t/\tTRUE\t0\tqobuz-session\tfixture-session')
+        def exchange(*args):
+            self.s.change_session('qobuz')
+            return 'fixture_token_has_more_than_twenty_characters'
+        with patch('qobuz_audio.application',return_value=('test-app',['secret'])), patch('qobuz_audio.player_config',return_value=('test-app',['secret'],'key')), patch('qobuz_audio.cookie_authorization',side_effect=exchange), patch('qobuz_audio.request',return_value=(200,{'id':123})):
+            with self.assertRaisesRegex(UserError, 'cambi'):
+                self.s.audio.session()
+        self.assertIsNone(self.s.vault.read('qobuz_audio_session'))
+
+    def test_qobuz_invalid_cookie_session_never_becomes_connected(self):
+        self.s.change_session('qobuz', '.qobuz.com\tTRUE\t/\tTRUE\t0\tuser_auth_token\tfixture_token_has_more_than_twenty_characters')
+        with patch('qobuz_audio.application',return_value=('test-app',['secret'])), patch('qobuz_audio.request',return_value=(401,{})) as call:
+            for _ in range(3):
+                with self.assertRaises(UserError):
+                    self.s.audio.session()
+            self.assertEqual(call.call_count,1)
+        self.assertFalse(self.s.settings()['qobuz_audio'])
+
+    def test_qobuz_cookie_redirects_are_scoped_and_exchange_without_password(self):
+        from qobuz_audio import cookie_authorization
+        from unittest.mock import MagicMock
+        token='fixture_token_has_more_than_twenty_characters'
+        def response(code,location=None,body=None):
+            r=Response(); r.status_code=code; r._content=json.dumps(body or {}).encode(); r._content_consumed=True
+            if location:r.headers['Location']=location
+            return r
+        web=MagicMock();web.__enter__.return_value=web
+        web.get.side_effect=[response(302,'https://play.qobuz.com/discover?code_autorisation=fixture-code'),response(200,body={'token':token})]
+        with patch('qobuz_audio.requests.Session',return_value=web):
+            result=cookie_authorization([['qobuz.com',True,'/',0,'qobuz-session','fixture-session']],'fixture-app','fixture-key')
+        self.assertEqual(result,token)
+        self.assertEqual(web.get.call_count,2)
+        self.assertEqual(web.get.call_args.kwargs['params'],{'code':'fixture-code','private_key':'fixture-key'})
+        for destination in ('https://outside.example/?code_autorisation=secret','http://www.qobuz.com/signin','https://play.qobuz.com@outside.example/'):
+            web.get.reset_mock();web.get.side_effect=[response(302,destination)]
+            with patch('qobuz_audio.requests.Session',return_value=web), self.assertRaises(UserError):
+                cookie_authorization([],'fixture-app','fixture-key')
+            self.assertEqual(web.get.call_count,1)
+
+    def test_qobuz_expired_cookie_cannot_authenticate_audio(self):
+        self.s.vault.save('qobuz', [['qobuz.com',True,'/',1,'user_auth_token','fixture_token_has_more_than_twenty_characters']])
+        with self.assertRaisesRegex(UserError, 'cookies'):
+            self.s.audio.session()
+
+    def test_qobuz_rejects_samples_and_untrusted_media_hosts(self):
+        self.s.vault.save('qobuz_audio_session', {'token':'test-token','method':'cookies'})
+        for response in ({'sample':True}, {'url':'https://example.test/audio.flac','mime_type':'audio/flac'}):
+            with patch('qobuz_audio.application',return_value=('test-app',['secret'])), patch('qobuz_audio.request',return_value=(200,response)):
+                with self.assertRaises(UserError):
+                    self.s.audio.file('qb:172')
+        self.assertEqual(self.s.audio.urls, {})
+
+    def test_qobuz_revoked_cookie_session_is_disconnected(self):
+        from listening import audio_cache
+        self.s.vault.save('qobuz_audio_session',{'token':'fixture-token','method':'cookies'})
+        before=audio_cache(self.store,'qb:172','flac')
+        with patch('qobuz_audio.application',return_value=('test-app',['secret'])), patch('qobuz_audio.request',return_value=(401,{})):
+            with self.assertRaises(UserError):
+                self.s.audio.file('qb:172')
+        self.assertFalse(self.s.settings()['qobuz_audio'])
+        self.assertNotEqual(before,audio_cache(self.store,'qb:172','flac'))
+
     def test_each_source_imports_its_own_page(self):
-        self.s.index.import_html('youtube', '<a href="/watch?v=fixture_A01">Una canción</a>')
-        html = '<a href="/us-en/album/revista/a04?campaign=test">Otro álbum</a>'
+        self.s.index.import_html('youtube', '<a href="/watch?v=fixture_A01">Una canciÃ³n</a>')
+        html = '<a href="/us-en/album/revista/a04?campaign=test">Otro Ã¡lbum</a>'
         html += '<a href="https://example.org/track/123">Otra fuente</a>'
         self.assertEqual(self.s.index.import_html('qobuz', html), {'imported': 1})
         tiles=self.s.index.rows()
@@ -172,7 +293,7 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn('privado', json.dumps(home))
         self.assertNotIn('Ajena', json.dumps(home))
         with self.assertRaises(UserError):
-            import_home('<html>sin música</html>')
+            import_home('<html>sin mÃºsica</html>')
 
     def test_import_rendered_tile_keeps_artist_and_proxies_public_art(self):
         html = ('<ytmusic-two-row-item-renderer><img src="https://i.ytimg.com/vi/fixture_A01/hqdefault.jpg?discard=1">'

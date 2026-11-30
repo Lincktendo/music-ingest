@@ -2,7 +2,7 @@
 
 **Vos y tu música.** Un reproductor para escuchar, descubrir música y mantener tu biblioteca al día. Con yt-dlp como motor de descargas, desde el navegador de tu computadora o celular.
 
-Versión **0.12.2** · [Guía rápida](docs/GUIA-RAPIDA.md) · [Integraciones y acceso para IA](INTEGRATIONS.md) · [Instalar solo o con Navidrome y activar la rotación](docs/NAVIDROME-Y-ROTACION.md)
+Versión **0.12.3** · [Guía rápida](docs/GUIA-RAPIDA.md) · [Integraciones y acceso para IA](INTEGRATIONS.md) · [Instalar solo o con Navidrome y activar la rotación](docs/NAVIDROME-Y-ROTACION.md)
 
 ## Qué podés hacer
 
@@ -37,7 +37,7 @@ docker compose up -d
 4. Abrí **http://localhost:8511** y creá tu usuario y contraseña.
 5. Buscá una canción y revisá sus datos antes de descargarla.
 
-La imagen se descarga de `ghcr.io/lincktendo/music-ingest:0.12.2`. La instalación empieza vacía: no incluye cuentas, contraseñas, claves de proveedores, cookies, música ni datos del autor.
+La imagen se descarga de `ghcr.io/lincktendo/music-ingest:0.12.3`. La instalación empieza vacía: no incluye cuentas, contraseñas, claves de proveedores, cookies, música ni datos del autor.
 
 Docker crea dos volúmenes persistentes: `data` para la configuración y `music` para las canciones. Sus nombres efectivos llevan el prefijo del proyecto Compose. No hace falta preparar permisos manualmente para estos volúmenes nuevos. En **Ajustes → Carpeta de salida** elegís una subcarpeta de ese almacenamiento; no es una carpeta del teléfono.
 
@@ -88,13 +88,25 @@ Las claves para IA solo permiten buscar, revisar música y proponer canciones en
 
 LRCLIB y MusicBrainz funcionan inicialmente sin claves. Last.fm es opcional y necesita una clave creada por vos. No se incluyen credenciales de ningún proveedor. La [guía de integraciones](INTEGRATIONS.md) explica qué se envía a cada servicio y cómo configurar tus propias claves.
 
+## Conectar Qobuz sin contraseña
+
+Abrí **https://play.qobuz.com/discover** con tu sesión iniciada. En **Fuentes → Qobuz** podés importar cookies de `www.qobuz.com` o `play.qobuz.com`, pero un exportador común puede omitir la sesión de audio que el reproductor guarda por separado.
+
+Si ocurre, abrí **Exportar sesión de audio sin contraseña** en la tarjeta Qobuz. Arrastrá **Exportar audio Qobuz** a los marcadores del navegador y usalo desde **https://play.qobuz.com/discover**. Cargá el archivo `qobuz-audio.cookies.txt` generado en **Cargar mis cookies .txt**. Music Ingest solo confirma la conexión cuando Qobuz acepta la sesión.
+
+El archivo contiene un token reutilizable de tu sesión en texto plano. Mantenelo privado; no lo compartas ni lo subas a GitHub. El marcador no transmite datos ni exporta el correo o el resto del perfil. La instalación guarda la credencial cifrada en su volumen privado. Nunca ingresás tu contraseña de Qobuz en Music Ingest.
+
+El HTML de Discover se importa por separado para sumar recomendaciones sin reemplazar importaciones anteriores. Importar HTML no autentica el audio.
+
+**Estado de validación de 0.12.3:** las pruebas automatizadas cubren importación, aislamiento de bibliotecas, errores de sesión y selección de formato. Sigue pendiente la comprobación integral de reproducción y descarga con una sesión vigente de Qobuz; esta versión no anuncia ese flujo como verificado en una cuenta real.
+
 ## Límites de esta beta
 
 - Hasta **50 canciones por envío**, **30 seguimientos por biblioteca** y **5.000 pistas por fuente**. Las importaciones grandes van por turnos.
 - Revisión automática diaria por defecto; ajustable desde cada minuto hasta una semana. El servidor debe estar encendido.
 - No importa playlists privadas ni mixes personales. La disponibilidad depende de los proveedores; una fuente puede bloquear o dejar de ofrecer una canción.
 - Cambiar carpeta afecta futuras descargas; no mueve archivos existentes. Eliminar canciones borra sus archivos y no tiene Deshacer.
-- MP3 no mejora la calidad de la fuente. FLAC se ofrece cuando se verifica audio sin pérdida; convertir un MP3 no recupera información. Qobuz depende de las descargas que tu cuenta tenga habilitadas, no basta con tener una suscripción.
+- MP3 no mejora la calidad de la fuente. FLAC se ofrece cuando se verifica audio sin pérdida; convertir un MP3 no recupera información. El conector de audio de Qobuz es experimental y depende de que el proveedor acepte tu sesión y autorice la pista; no se sustituye silenciosamente por YouTube Music.
 - Auto DJ depende del catálogo y de la disponibilidad del proveedor; la precarga reduce la espera, pero una fuente puede fallar o limitar solicitudes. La rotación solo gestiona sus propios lotes y se activa desde Ajustes.
 - No incluye recuperación automática de contraseñas ni un despliegue preparado para Internet abierto.
 

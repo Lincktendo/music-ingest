@@ -13,7 +13,7 @@ Los **HTML son acumulativos en todas las fuentes**: cada archivo suma referencia
 | Fuente | Cómo usarla |
 | --- | --- |
 | **YouTube Music · MP3** | Buscá directamente. Para traer sugerencias personales, cargá tus cookies de YouTube o guardá la página de Inicio desde tu navegador y tocá **Subir HTML** en la tarjeta. |
-| **Qobuz · FLAC / MP3** | Subí el HTML para descubrir títulos o conectá tu cuenta de la tienda para encontrar las descargas de tus compras. El formato disponible depende de la edición que entregan el artista o la disquera y de los archivos disponibles en tu cuenta. |
+| **Qobuz · FLAC / MP3** | Abrí **https://play.qobuz.com/discover** con tu sesión iniciada. En Fuentes → Qobuz, usá **Exportar sesión de audio sin contraseña** y cargá el `.txt` generado. El HTML se importa por separado para descubrir títulos. El formato disponible depende de la edición que entregan el artista o la disquera y de los archivos disponibles en tu cuenta. |
 | **+ Agregar fuente** | Elegí una plataforma o ingresá su dominio. Podés pegar enlaces de audio o video en la barra. La app revisa qué audio ofrece ese enlace. [Sitios que reconoce yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). |
 
 **Descargar siempre el audio de mayor calidad** viene encendido. Las fuentes que entregan audio sin pérdida pueden guardarse en FLAC, incluso si el original viene en WAV/PCM. La app puede conservar otros formatos cuando el enlace los ofrece y están habilitados. Apagá el interruptor para preferir MP3 entre los formatos permitidos.
@@ -79,7 +79,7 @@ La carpeta debe existir y ser escribible para `10001:10001` en Linux. Music Inge
 - Cada instalación empieza vacía. Letras y géneros dependen de que los proveedores tengan una coincidencia; las claves opcionales las crea y configura cada usuario. [Cómo configurar integraciones](../INTEGRATIONS.md).
 - Dejar de seguir una playlist o artista no borra lo descargado. Cambiar carpeta no mueve canciones anteriores. Respaldá configuración y música antes de actualizar o reorganizar archivos.
 
-En **Fuentes**, los **tres puntos → Ayuda** de cada fuente dan acceso a tres pasos con una demostración del mouse. Podés avanzar a tu ritmo o elegir la imagen fija. La ayuda de Qobuz incluye el enlace opcional de su tienda. Music Ingest es gratis.
+En **Fuentes**, los **tres puntos → Ayuda** de cada fuente dan acceso a tres pasos con una demostración del mouse. Podés avanzar a tu ritmo o elegir la imagen fija. La ayuda de Qobuz indica **https://play.qobuz.com/discover** y explica cómo exportar la sesión del reproductor sin escribir la contraseña en Music Ingest. Music Ingest es gratis.
 
 En **Ajustes → Usuarios avanzados** podés consultar el estado de yt-dlp, las carpetas de Docker y las conexiones de IA. El servidor revisa yt-dlp una vez al día por su cuenta.
 

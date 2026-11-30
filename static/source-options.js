@@ -3,6 +3,34 @@
 // Read large browser exports incrementally. Keep complete music links and rendered tiles,
 // including ones near the end, without sending page-sized scripts or embedded images.
 async function readSourceHTML(file,key) {
+  if(key==='qobuz'){
+    // A template is inert: images, frames and scripts from the export stay offline.
+    const template=document.createElement('template');
+    template.innerHTML=await file.text();
+    const links=new Map();
+    for(const tile of template.content.querySelectorAll('a[href],[data-track-id],[data-album-id],[data-playlist-id],[data-artist-id]')){
+      const type=['track','album','playlist','artist'].find(t=>tile.hasAttribute('data-'+t+'-id'));
+      const href=type?'/'+type+'/'+tile.getAttribute('data-'+type+'-id'):tile.getAttribute('href');
+      let url;
+      try{url=new URL(href,'https://play.qobuz.com');}catch{continue;}
+      if(!['https:','http:'].includes(url.protocol)||!/(^|\.)qobuz\.com$/.test(url.hostname))continue;
+      const match=url.pathname.match(/\/(album|track|playlist|artist|interpreter)\/(?:[^/]+\/)?([a-z0-9]+)\/?$/i);
+      if(!match)continue;
+      const kind=match[1]==='interpreter'?'artist':match[1];
+      const key='https://play.qobuz.com/'+kind+'/'+match[2];
+      const anchor=links.get(key)||document.createElement('a');
+      anchor.href=key;
+      const image=tile.querySelector('img');
+      const title=(tile.getAttribute('title')||tile.getAttribute('aria-label')||tile.textContent.trim()||image?.alt||'').slice(0,180);
+      if(title||!anchor.title)anchor.title=title||match[2];
+      const src=image?.getAttribute('data-src')||image?.getAttribute('src');
+      if(src && /^https:\/\//i.test(src) && src.length<2048 && !anchor.firstChild){
+        const img=document.createElement('img');img.setAttribute('data-src',src);anchor.append(img);
+      }
+      links.set(key,anchor);
+    }
+    return [...links.values()].map(a=>a.outerHTML).join('\n');
+  }
   if (file.size <= 6*1024*1024) return file.text();
   const decoder=new TextDecoder(), fragments=new Set();
   let tail='', kept=0;
@@ -35,7 +63,7 @@ async function readSourceHTML(file,key) {
 
 const sourceDescriptions={
   youtube:'YouTube Music se guarda en MP3. Podés importar tu Inicio o conectar tu sesión para recibir sugerencias.',
-  qobuz:'Podés guardar tus compras en FLAC o MP3 según la edición disponible en tu cuenta. El HTML sirve para descubrir títulos.',
+  qobuz:'Conectá tu sesión de Qobuz e importá páginas de Discover para sumar recomendaciones.',
   'soundcloud.com':'Cuando el artista habilita la descarga del original, su formato depende del archivo que subió.',
   'bandcamp.com':'Bandcamp ofrece varias versiones de las compras. Cada enlace muestra los formatos a los que tenés acceso.',
   'archive.org':'Cada elemento de Internet Archive reúne sus propios archivos originales y derivados.',
@@ -62,6 +90,7 @@ const SourceOptions={
       open.type='button';open.setAttribute('aria-label','Opciones de '+source.name);open.setAttribute('aria-haspopup','dialog');
       open.onclick=()=>{this.key=source.id;this.paint();$('platform-options').showModal();};
       card.querySelector('header').replaceChildren(badges,open);
+
     }
   },
   button(label,action,cls='quiet'){

@@ -10,9 +10,9 @@ const guideData = {
   },
   qobuz: {
     title:'Conectar Qobuz',
-    steps:[['Abrí tu música en Qobuz','En la computadora del servidor, entrá a www.qobuz.com con tu cuenta y abrí «Mis compras».'], exportSite, ['Cargá tu archivo en la tarjeta FLAC','En Inicio → Qobuz, tocá «Cargar mis cookies .txt» y elegí el archivo. La app revisa las pistas disponibles.']],
+    steps:[['Abrí tu música en Qobuz','Abrí https://play.qobuz.com/discover e iniciá sesión allí. Music Ingest no te pide la contraseña de Qobuz.'], ['Exportá la sesión de audio','En la tarjeta Qobuz abrí «Exportar sesión de audio sin contraseña». Guardá el marcador, usalo desde Qobuz y descargá el archivo .txt. El exportador común de cookies puede omitir esta sesión.'], ['Cargá el archivo de sesión','En Fuentes → Qobuz, tocá «Cargar mis cookies .txt» y elegí qobuz-audio.cookies.txt. La conexión solo se confirma si Qobuz acepta la sesión.']],
     note:'Music Ingest es gratis. No todas las rolas están disponibles en FLAC. Depende del máster que entregue el artista o la disquera y de la edición que Qobuz te permita descargar. Guardá tu archivo de sesión en privado.',
-    link:'https://help.qobuz.com/en/articles/369151-tutorial-how-to-download-without-qobuz-downloader', label:'Ver la ayuda oficial de Qobuz ↗'
+    link:'https://play.qobuz.com/discover', label:'https://play.qobuz.com/discover ↗'
   },
   html: {
     title:'Importar tu Inicio guardado',
@@ -24,9 +24,9 @@ const guideData = {
 
 guideData.qhtml={
   title:'Importar una página de Qobuz',
-  steps:[['Abrí una página de música','En la computadora, abrí en Qobuz una página que muestre enlaces a pistas o álbumes.'],guideData.html.steps[1],['Elegí el HTML de Qobuz','En Inicio → Qobuz, tocá «Subir HTML» y elegí el archivo .html que guardaste.']],
+  steps:[['Abrí una página de música','En la computadora, abrí en Qobuz una página que muestre enlaces a pistas o álbumes.'],guideData.html.steps[1],['Elegí el HTML de Qobuz','En Fuentes → Qobuz, tocá «Subir HTML» y elegí el archivo .html que guardaste.']],
   note:'Los HTML se acumulan sin duplicados. Para guardar audio, Qobuz tiene que ofrecerte el archivo de esa pista.',
-  link:'https://www.qobuz.com/',label:'Abrir Qobuz ↗'
+  link:'https://play.qobuz.com/discover',label:'https://play.qobuz.com/discover ↗'
 };
 const SourceGuide = {
   kind:'youtube', index:0, paused:false, motion:matchMedia('(prefers-reduced-motion: reduce)'),
@@ -49,7 +49,8 @@ const SourceGuide = {
     picture.src='/static/help/'+this.kind+'-'+step+(this.paused?'.png':'.gif');
     picture.alt='Demostración de «'+heading+'».';
     $('guide-motion').textContent=this.paused?'Ver animación':'Ver imagen fija';
-    const exportStep=['youtube','qobuz'].includes(this.kind) && this.index===1;
+    const exportStep=this.kind==='youtube' && this.index===1;
+    picture.parentElement.hidden=this.kind==='qobuz';
     $('guide-exporter').hidden=!exportStep;
     $('help-official').hidden=exportStep && this.kind==='youtube';
     $('guide-prev').disabled=this.index===0;
@@ -90,7 +91,7 @@ const SourceUI = {
   },
   output(track, mode) {
     if (mode === 'auto') return track.output_format || 'mp3';
-    if (mode === 'original' && track.only_qobuz) return 'flac';
+    if (mode === 'original' && track.only_qobuz) return track.has_flac?'flac':'mp3';
     return mode;
   },
   refreshFormats() {
@@ -121,7 +122,7 @@ const SourceUI = {
     $('home-sections').replaceChildren();
     for (const id of ['home-status','source-status','sources-loading','youtube-state','qobuz-state','html-state']) $(id).textContent='';
     for (const id of ['youtube-file','qobuz-file','html-file','qobuz-link']) $(id).value='';
-    for (const id of ['youtube-clear','qobuz-clear','html-clear','qobuz-sync']) $(id).hidden=true;
+    for (const id of ['youtube-clear','qobuz-clear','html-clear']) $(id).hidden=true;
     $('source-best').checked=true; $('source-best').disabled=true; $('qobuz-manual').open=false;
     if ($('source-help').open) $('source-help').close();
     this.lockControls(false);
@@ -141,11 +142,11 @@ const SourceUI = {
     this.settings=data; Discovery.sources(data); this.lockControls(this.busy);
     $('source-best').checked=data.best; $('source-best').disabled=this.busy;
     $('youtube-state').textContent=data.youtube?'Archivo de sesión guardado':'';
-    $('qobuz-state').textContent=(data.qobuz?'Sesión guardada · ':'')+(data.purchases?data.purchases+' pistas disponibles':'');
+    $('qobuz-state').textContent=[data.qobuz_audio?'Sesión de audio conectada':data.qobuz?'Cookies guardadas · Sesión de audio sin verificar':'Importá tus cookies de Qobuz',data.purchases?data.purchases+' pistas disponibles':''].filter(Boolean).join(' · ');
     $('html-state').textContent=data.html_count?data.html_count+' elementos importados':'';
     $('youtube-clear').hidden=!data.youtube;
-    $('qobuz-clear').hidden=!data.qobuz&&!data.purchases;
-    $('qobuz-sync').hidden=!data.qobuz;
+    $('qobuz-clear').hidden=!data.qobuz&&!data.qobuz_audio&&!data.purchases;
+
     $('html-clear').hidden=!data.html_count;
   },
   async loadSources() {
@@ -234,15 +235,14 @@ const SourceUI = {
       const content=html?await readSourceHTML(file,'youtube'):await file.text();
       if(epoch!==this.epoch)return;
       if(!html){
-        const valid=kind==='youtube'?['youtube.com','www.youtube.com','music.youtube.com']:['qobuz.com','www.qobuz.com'];
+        const valid=kind==='youtube'?['youtube.com','www.youtube.com','music.youtube.com']:['qobuz.com','www.qobuz.com','play.qobuz.com'];
         const rows=content.replace(/^\uFEFF/,'').split(/\r?\n/).map(line=>line.replace(/^#HttpOnly_/,'')).filter(line=>line.trim()&&!line.startsWith('#'));
         if(!rows.length||rows.some(line=>!valid.includes(line.split('\t')[0].replace(/^\./,'').toLowerCase())))throw Error('Exportá solo las cookies del sitio elegido en formato Netscape (.txt).');
       }
       const data=await api(html?'/api/sources/home-html':'/api/sources/'+kind+'/cookies',{method:'PUT',body:JSON.stringify({content})});
       if(html)return data.imported+' referencias revisadas. Se suman a las anteriores, sin duplicados.';
       if(kind==='qobuz'&&epoch===this.epoch) {
-        status('source-status','Sesión guardada. Buscando tus pistas…');
-        return this.scan('');
+        return data.audio_error||'Cookies verificadas. Sesión de audio de Qobuz conectada.';
       }
       return 'Cookies guardadas. Revisá tus recomendaciones en Inicio.';
     });
@@ -271,7 +271,7 @@ for(const kind of ['youtube','qobuz','html']){
     return kind==='html'?'Se quitó la página importada.':'Se desconectó la fuente de esta biblioteca.';
   }));
 }
-$('qobuz-sync').addEventListener('click',()=>SourceUI.action('Revisando tus pistas de Qobuz…',()=>SourceUI.scan('')));
+
 $('qobuz-link-form').addEventListener('submit',event=>{
   event.preventDefault(); const link=$('qobuz-link').value.trim(); $('qobuz-link').value='';
   if(link&&SourceUI.local()&&SourceUI.settings?.can_import_sessions)SourceUI.action('Revisando el enlace…',()=>SourceUI.scan(link),'guide-status');

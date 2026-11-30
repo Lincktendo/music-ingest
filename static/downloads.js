@@ -18,6 +18,7 @@ const DownloadUI={
   pendingFor(t){for(const id of this.itemKeys(t)){const q=this.quick.get(id);if(q)return q;}return null;},
   async quickQueue(item){
     if(!item)return;
+    if(item.downloadReference)return this.review(item);
     if(this.isSaved(item))return this.details(item);
     const pending=this.pendingFor(item);
     if(pending){this.openQuick(pending);return pending.promise;}
@@ -27,7 +28,7 @@ const DownloadUI={
     task.promise=(async()=>{
       try{
         const data=await RecordCards.resolve(item);if(rev!==Profile.revision)return;
-        const tracks=data.tracks||[];if(!tracks.length)throw Error('No encontramos pistas disponibles para descargar.');
+        const tracks=data.tracks||[];if(!tracks.length)throw Error(data.warnings?.[0]||'No encontramos pistas disponibles para descargar.');
         // Use the server's canonical ids and current format decision, even for pasted links.
         for(let start=0;start<tracks.length;start+=50){
           const batch=tracks.slice(start,start+50);
@@ -38,7 +39,10 @@ const DownloadUI={
           task.jobs.push(result.id);this.trackJob(result.id);task.status='queued';
           for(const t of batch)for(const key of this.itemKeys(t))this.quick.set(key,task);
         }
-        if(task.jobs.length)toast('En cola. Podés seguir escuchando.');
+        if(task.jobs.length){
+          task.note=[...(data.warnings||[]),data.skipped?data.skipped+' pistas sin una versión disponible.':''].filter(Boolean).join(' ');
+          toast('En cola. '+(task.note||'Podés seguir escuchando.'));
+        }
         state.jobsKey='';await loadJobs();
       }catch(e){
         if(rev!==Profile.revision)return;
@@ -75,6 +79,7 @@ const DownloadUI={
       if(task.status==='preparing')p.prepend(el('i','ux-spinner'));root.append(p);
     }
     for(const job of jobs)root.append(this.jobCard(job));
+    if(task.note)root.append(el('p','section-copy',task.note));
     if(task.error){
       const retry=RecordCards.button('quiet','Reintentar descarga',()=>{
         for(const [key,value] of this.quick)if(value===task)this.quick.delete(key);
@@ -107,7 +112,7 @@ const DownloadUI={
   review(item){
     if(!item)return;
     $('player-detail').close();
-    return openPreview(item.reference?{url:item.url}:{id:item.id||item.source_id,type:item.type==='album'?'album':'song'});
+    return openPreview(item.downloadReference?{url:item.downloadReference,type:'song'}:item.reference?{url:item.url}:{id:item.id||item.source_id,type:item.type==='album'?'album':'song'});
   },
   async fileFor(t){
     const id=t.source_id||t.id;
@@ -173,12 +178,19 @@ const DownloadUI={
     const tracks=state.preview.tracks.filter(t=>state.selected.has(t.id)).map(t=>({id:t.id,expected_format:SourceUI.output(t,format)}));
     state.saving=true;updateSelected();$('close-preview').disabled=true;status('preview-status','Agregando…');
     try{
-      const result=await post('/api/jobs',{format,tracks});
+      let result;
+      for(let offset=0;offset<tracks.length;offset+=50){
+        const batch=tracks.slice(offset,offset+50);
+        result=await post('/api/jobs',{format,tracks:batch});
+        if(rev!==Profile.revision)return;
+        if(result.kind!=='proposal')this.trackJob(result.id);
+        if(request===state.previewRequest)for(const t of batch){state.selected.delete(t.id);const box=$('preview-tracks').querySelector('[data-track-id="'+CSS.escape(t.id)+'"]');if(box)box.checked=false;}
+      }
       if(rev!==Profile.revision)return;
       if(result.kind==='proposal'){
         $('preview-dialog').close();toast(result.status==='approved'?'Selección aprobada y en cola.':'Selección enviada al dueño de la biblioteca.');return;
       }
-      if(background||request!==state.previewRequest||!$('preview-dialog').open){
+      if(background||tracks.length>50||request!==state.previewRequest||!$('preview-dialog').open){
         this.trackJob(result.id);if(request===state.previewRequest)$('preview-dialog').close();
         toast('En cola. Te avisamos cuando termine.');
       }else{

@@ -33,7 +33,7 @@ from account_routes import install_account_routes
 from automation import PLAYLIST_ID, Following, install as install_following
 
 log = logging.getLogger('music_ingest')
-VERSION = '0.12.2'
+VERSION = '0.12.3'
 data = Path(os.environ.get('DATA_DIR', '/data'))
 music = Path(os.environ.get('MUSIC_DIR', '/music'))
 catalog = Catalog(data)
@@ -197,6 +197,9 @@ def search(request: Request, q: str = '', kind: Literal['songs', 'albums', 'arti
     kind_name={'songs':'song','albums':'album','artists':'artist'}[kind]
     extras=[t for t in sources.index.rows() if t['source'] not in muted and t['type']==kind_name
             and all(word in (t['title']+' '+t.get('artist','')).casefold() for word in q.casefold().split())][:35]
+    if 'qobuz' not in muted and 'qobuz' in sources.index.active():
+        from qobuz_catalog import search as search_qobuz
+        extras.extend(search_qobuz(catalog,q,kind))
     if kind=='songs' and 'soundcloud.com' in sources.index.active() and 'soundcloud.com' not in muted:
         known={t.get('url') for t in extras}
         extras.extend(t for t in sources.index.search_soundcloud(q) if t['url'] not in known)
@@ -246,6 +249,7 @@ def artist(ident: str, request: Request, library: str | None = None):
 
 
 class PreviewRequest(BaseModel):
+    offset: int = Field(default=0,ge=0)
     id: str | None = Field(default=None, max_length=160)
     type: Literal['song', 'album','playlist'] = 'song'
     url: str | None = Field(default=None, max_length=2048)
@@ -318,6 +322,9 @@ def resolve_search_link(body:PreviewRequest, request:Request, library:str|None=N
         parse_link(url)
         return {'type':'song','url':url}
     if key=='qobuz':
+        if u.scheme=='https' and 'album' in path and re.fullmatch(r'[A-Za-z0-9]+',path[-1]):
+            title=path[-2].replace('-',' ') if path[-2]!='album' else 'Álbum de Qobuz'
+            return {'type':'album','reference':True,'source':key,'url':'https://play.qobuz.com/album/'+path[-1],'title':title}
         if any(k in path for k in ('artist','interpreter','interprète')):
             pos=next(i for i,k in enumerate(path) if k in ('artist','interpreter','interprète'))
             if len(path)>pos+1:
@@ -339,15 +346,11 @@ def preview(body: PreviewRequest, request: Request, library: str | None = None):
         if key=='youtube':
             ident,kind=parse_link(body.url),'song'
         elif key=='qobuz':
-            album=re.search(r'/album/(?:[^/?]+/)?([A-Za-z0-9]+)(?:[/?#]|$)',body.url)
-            if album:
-                result=source.purchases.album_preview(catalog_id=album[1])
-                return {**result,'tracks':source.describe(result['tracks'])}
-            m=re.search(r'/track/(?:[^/?]+/)?(\d{1,16})(?:[/?#]|$)',body.url)
-            if m:
-                ident='qb:'+m[1]
-            else:
-                raise UserError('Este enlace de Qobuz es una referencia. Buscá el título o conectá tus archivos disponibles desde Inicio.')
+            match=re.search(r'/(album|track|playlist)/(?:[^/?]+/)?([A-Za-z0-9]+)(?:[/?#]|$)',body.url)
+            if not match:
+                raise UserError('Pegá un enlace a una pista, álbum o playlist de Qobuz.')
+            from qobuz_catalog import download_preview
+            return download_preview(source.store,match[1],match[2],body.offset)
         else:
             track=source.index.preview(body.url)
             with source.store.lock:
@@ -378,7 +381,7 @@ def preview(body: PreviewRequest, request: Request, library: str | None = None):
     if not ident:
         raise UserError('Elegí una canción o pegá su enlace.')
     if kind == 'song' and QID.fullmatch(ident):
-        track = source.purchases.get(ident)
+        track = source.qobuz_track(ident)
         result = {**track, 'tracks': [track], 'warnings': []}
     else:
         result = catalog_call(catalog.preview, ident, kind)

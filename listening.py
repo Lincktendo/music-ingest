@@ -274,10 +274,13 @@ def set_artwork(store, ident, content):
     token=hashlib.sha256(image).hexdigest()
     folder=store.data/'artwork'
     cover=COVER_PREFIX+token
+    with store.db() as db:
+        exists=db.execute("SELECT 1 FROM files WHERE source_id=? OR json_extract(metadata,'$.youtube_id')=?",(ident,ident)).fetchone()
+    # Provider verification can use the network; never hold the library lock here.
+    if not exists:
+        store.sources.selected([ident])
     with store.lock, store.db() as db:
         records=db.execute("SELECT * FROM files WHERE source_id=? OR json_extract(metadata,'$.youtube_id')=?",(ident,ident)).fetchall()
-        if not records:
-            store.sources.selected([ident])
         folder.mkdir(exist_ok=True)
         path=folder/(token+'.jpg')
         if not path.exists():
@@ -314,8 +317,8 @@ def set_artwork(store, ident, content):
 
 def stored_audio(store, ident):
     with store.db() as db:
-        rows = db.execute("SELECT * FROM files WHERE source_id=? OR json_extract(metadata,'$.youtube_id')=? ORDER BY format='mp3' DESC",
-                          (ident, ident))
+        rows = db.execute("SELECT * FROM files WHERE source_id=? OR json_extract(metadata,'$.youtube_id')=? ORDER BY (format=?) DESC",
+                          (ident, ident, 'flac' if QID.fullmatch(ident) else 'mp3'))
         for row in rows:
             path = music_path(store.music, row['name'])
             if path.is_file():
@@ -338,7 +341,8 @@ def prepare_track(store, ident):
 
 
 def audio_cache(store, ident, fmt):
-    return store.data/'auditions'/(hashlib.sha256(ident.encode()).hexdigest()+'.'+fmt)
+    cache_key = ident + ':' + str(store.sources.option('qobuz_revision', '')) if QID.fullmatch(ident) else ident
+    return store.data/'auditions'/(hashlib.sha256(cache_key.encode()).hexdigest()+'.'+fmt)
 
 
 def build_audition(store, ident, track, target):
@@ -350,7 +354,7 @@ def build_audition(store, ident, track, target):
         folder = Path(tmp)
         audio = folder/('audio'+target.suffix)
         if QID.fullmatch(ident):
-            store.sources.purchases.download(ident, audio, lambda _:None)
+            store.sources.download_qobuz(track, audio, lambda _:None)
         elif EXID.fullmatch(ident):
             store.sources.index.download(track, folder, 'mp3')
         else:

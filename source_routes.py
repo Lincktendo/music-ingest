@@ -44,7 +44,16 @@ def install_sources(app, access, registry):
         data = body.get('content')
         if not isinstance(data, str) or not data:
             raise UserError('Elegí tu archivo cookies.txt.')
-        return sources(request, library).change_session(provider, data)
+        source = sources(request, library)
+        if provider == 'qobuz':
+            from source_sessions import cookie_rows
+            revision = source.option('qobuz_revision', '')
+            session = source.audio.authenticate(cookie_rows(provider, data))
+            with source.store.lock:
+                if revision != source.option('qobuz_revision', ''):
+                    raise UserError('Las cookies de Qobuz cambiaron. Volvé a cargar el archivo.')
+                return source.change_session(provider, data, verified_audio=session)
+        return source.change_session(provider, data)
 
     @app.delete('/api/sources/{provider}/cookies')
     def disconnect(provider: str, request: Request, library: str | None = None):
@@ -59,6 +68,27 @@ def install_sources(app, access, registry):
         source = sources(request, library)
         source.index.clear_imports('youtube')
         return source.settings()
+
+    @app.get('/api/qobuz/play/{ident}')
+    def play_qobuz(ident:str,request:Request,library:str|None=None):
+        from qobuz_catalog import playback_match
+        _,lib=access(request,library)
+        store=registry.get(lib['id'])
+        if 'qobuz' not in store.sources.index.active():
+            raise UserError('Qobuz está desactivado.')
+        return playback_match(store,ident)
+
+    @app.get('/api/qobuz/collection/{kind}/{ident}')
+    def qobuz_collection(kind:Literal['album','playlist'],ident:str,request:Request,offset:int=0,library:str|None=None):
+        from qobuz_catalog import detail
+        _,lib=access(request,library)
+        store=registry.get(lib['id'])
+        if 'qobuz' not in store.sources.index.active() or offset<0:
+            raise UserError('No se pudo abrir esta colección.')
+        item=detail(store.catalog,kind,ident,offset=offset)
+        if not item:
+            raise UserError('Qobuz no pudo cargar las pistas. Probá de nuevo.')
+        return {**item,'tracks':store.sources.describe(item['tracks'])}
 
     @app.get('/api/sources/qobuz/reference')
     def qobuz_reference(request:Request,id:str='',album:str='',library:str | None=None):

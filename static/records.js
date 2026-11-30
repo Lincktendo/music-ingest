@@ -50,9 +50,11 @@ const RecordCards={
       const release=this.button('record-link record-release',item.album||'Single',()=>this.release(item));
       release.title=release.textContent;card.append(release);
     }
-    const format=item.output_format||item.format;
+    const catalogFlac=item.source==='qobuz'&&item.reference&&item.catalog_quality?.startsWith('FLAC');
+    const format=item.formats?.includes('flac')||catalogFlac?'flac':item.output_format||item.format||(item.source==='youtube' && item.type==='album'?'mp3':null);
     if(format){
       const chip=el('small','format-chip record-format',format.toUpperCase());
+      if(catalogFlac)chip.title='Formato del catálogo de Qobuz. El acceso al audio requiere conectar el servicio.';
       chip.dataset.format=format.toLowerCase();chip.dataset.on='true';card.append(chip);
     }
     Selection.register(card,item);window.RecordUX?.selectOnHold(photo,item);
@@ -61,7 +63,22 @@ const RecordCards={
     return card;
   },
   async resolve(item){
-    return post('/api/preview',item.reference?{url:item.url}:{id:item.id||item.source_id,type:item.type==='album'?'album':'song'});
+    const rev=Profile.revision;
+    const req=item.downloadReference?{url:item.downloadReference}:item.reference?{url:item.url}:{id:item.id||item.source_id,type:item.type==='album'?'album':'song'};
+    const result=await post('/api/preview',req);
+    const tracks=new Map((result.tracks||[]).map(t=>[t.id,t]));
+    let offset=result.next_offset;
+    while(offset!=null){
+      if(Profile.revision!==rev)throw Error('Cambió la biblioteca.');
+      const page=await post('/api/preview',{...req,offset});
+      for(const t of page.tracks)tracks.set(t.id,t);
+      result.skipped+=page.skipped||0;
+      if(page.unavailable)result.unavailable=(result.unavailable||[]).concat(page.unavailable);
+      result.warnings=[...new Set([...result.warnings,...page.warnings])];
+      if(page.next_offset!=null && page.next_offset<=offset)throw Error('La fuente no avanzó de página.');
+      offset=page.next_offset;
+    }
+    return {...result,tracks:[...tracks.values()]};
   },
   enqueue(tracks){
     return post('/api/jobs',{format:'auto',tracks:tracks.map(t=>({id:t.id,expected_format:t.output_format}))});
@@ -70,7 +87,7 @@ const RecordCards={
   open(item){
     if(item.type==='artist')return this.artist(item,item.title);
     if(item.type==='album'||item.type==='playlist')return SourceUI.open(item);
-    if(item.reference&&item.source==='qobuz')return Discovery.openReference(item,this.streamMode);
+    if(item.reference&&item.source==='qobuz')return this.streamMode?Player.stream(item):this.save(item);
     if(this.streamMode)return item.fromFavorites?ListeningCollection.playFavorites(item):Player.stream(item);
     return this.save(item);
   },
@@ -104,6 +121,7 @@ const RecordCards={
     if(item.type==='album')return SourceUI.open(item);
     const rev=Profile.revision,token=++this.request;
     if(!item.album)return openPreview(item.reference?{url:item.url}:{id:item.id,type:'song'});
+    if(item.source==='qobuz' && item.reference && item.album_id)return openPreview({type:'album',url:'https://play.qobuz.com/album/'+encodeURIComponent(item.album_id)});
     let album=item.album_browse_id||(item.source==='youtube'?item.album_id:'');
     if(!album&&item.source==='youtube'){
       try{const track=(await this.resolve(item)).tracks[0];album=track?.album_id;}catch{}
@@ -114,7 +132,7 @@ const RecordCards={
   },
   previewReady(request,tracks){
     const coverNode=$('preview-cover');
-    if(request.type==='playlist'&&Profile.owner()){
+    if(request.type==='playlist'&&request.id&&Profile.owner()){
       const follow=this.button('quiet artwork-action','Seguir playlist',async()=>{
         $('preview-dialog').close();await navigate('playlists');
         $('playlist-url').value='https://music.youtube.com/playlist?list='+encodeURIComponent(request.id);$('playlist-url').focus();
@@ -144,6 +162,7 @@ RecordCards.streamMode=localStorage.getItem(RecordCards.modeKey())!=='download';
 const Player={
   sequence:0,
   async stream(item){
+    if(item.reference && item.source==='qobuz')return Discovery.openReference(item,true);
     if(MediaUI.playing?.id===item.id&&$('music-audio').getAttribute('src')&&!$('music-audio').error){
       if($('music-audio').paused)await $('music-audio').play().catch(()=>toast('Tocá reproducir para continuar.'));
       return;

@@ -874,7 +874,7 @@ class Store:
                 if fmt!='mp3':
                     raise UserError('Qobuz ofrece esta pista en MP3.')
                 path=folder/'audio.mp3'
-                self.sources.purchases.download(track['id'],path,progress)
+                self.sources.download_qobuz(track,path,progress)
                 from mutagen.mp3 import MP3, HeaderNotFoundError
                 try:
                     if not 0 < MP3(path).info.length <= 3610:
@@ -883,7 +883,7 @@ class Store:
                     raise UserError('Qobuz no entregó un MP3 válido.') from None
             elif track.get('provider') == 'Qobuz':
                 flac = folder / 'audio.flac'
-                self.sources.purchases.download(track['id'], flac, progress)
+                self.sources.download_qobuz(track, flac, progress)
                 from mutagen.flac import FLAC, FLACNoHeaderError
                 try:
                     original = FLAC(flac)

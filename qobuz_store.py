@@ -266,7 +266,7 @@ class PurchaseCatalog:
         for t in rows:
             if t.get('album') and t.get('album_id'):
                 aid='qa:'+hashlib.sha256(t['album_id'].encode()).hexdigest()[:32]
-                albums.setdefault(aid,{'id':aid,'type':'album','source':'qobuz','title':t['album'],'artist':t['artist'],'cover':t['cover']})
+                albums.setdefault(aid,{'id':aid,'type':'album','source':'qobuz','album_id':t['album_id'],'title':t['album'],'artist':t['artist'],'cover':t['cover']})
         return list(albums.values())
 
     def album_preview(self,ident=None,catalog_id=None):

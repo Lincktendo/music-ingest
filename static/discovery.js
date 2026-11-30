@@ -37,7 +37,7 @@ for (const heading of document.querySelectorAll('h3[data-platform]')) {
 const Discovery={
   entries:[],sections:[], reference:null,
   reset(){
-    this.entries=[];this.sections=[];this.reference=null;$('platform-options').close();
+    this.entries=[];this.sections=[];this.reference=null;this.visibleLimits?.clear();$('platform-options').close();
     $('feed-filter').value='all';$('search-switches').replaceChildren();$('add-dialog').close();$('ref-dialog').close();
     document.querySelectorAll('.extra-source').forEach(n=>n.remove());
   },
@@ -133,10 +133,10 @@ const Discovery={
       }
       items.length=0;
       const ordered=[...pools.keys()].sort((a,b)=>Number(!!this.entries.find(s=>s.id===b)?.favorite)-Number(!!this.entries.find(s=>s.id===a)?.favorite));
-      while(ordered.some(k=>pools.get(k).length) && items.length<72){
+      while(ordered.some(k=>pools.get(k).length)){
         for(const key of ordered){
           const weight=this.entries.find(s=>s.id===key)?.favorite?3:1;
-          items.push(...pools.get(key).splice(0,Math.min(weight,72-items.length)));
+          items.push(...pools.get(key).splice(0,weight));
         }
       }
     }
@@ -146,34 +146,52 @@ const Discovery={
     items.length=0;
     while(regular.length||picks.length){items.push(...picks.splice(0,1),...regular.splice(0,3));}
     const groups=new Map();
+    const labels={song:'Para escuchar ahora',album:'Álbumes para descubrir',playlist:'Playlists para descubrir',artist:'Artistas para descubrir'};
     for(const item of items){
-      const kind=item.type==='album'?'album':item.type==='song'?'song':null;if(!kind)continue;
-      const key=(filter==='group'?item.source:'all')+'|'+kind;if(!groups.has(key)){
-        const section=el('section','home-shelf recommendation-shelf'),header=el('header','recommendation-heading');
-        const heading=el('h3','',kind==='album'?'Álbumes para descubrir':'Para escuchar ahora');
-        header.append(heading);
-        if(filter==='group')header.append(sourceMark(item.source,this.name(item.source),true));
-        const grid=el('div','record-grid recommendation-grid');
-        grid.setAttribute('role','list');grid.setAttribute('aria-label',heading.textContent);
-        section.append(header,grid);root.append(section);groups.set(key,grid);
-      }
-      const card=RecordCards.card(item);card.setAttribute('role','listitem');groups.get(key).append(card);
+      if(!Object.hasOwn(labels,item.type))continue;
+      const key=(filter==='group'?item.source:'all')+'|'+item.type;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
     }
-    // Stable shelf order regardless of whether the first recommendation was an album.
-    [...root.children].sort((a,b)=>Number(a.querySelector('.record-grid')?.getAttribute('aria-label').startsWith('Álbumes'))-Number(b.querySelector('.record-grid')?.getAttribute('aria-label').startsWith('Álbumes'))).forEach(n=>root.append(n));
+    for(const kind of Object.keys(labels))for(const [key,rows] of groups){
+      if(rows[0].type!==kind)continue;
+      const section=el('section','home-shelf recommendation-shelf'),header=el('header','recommendation-heading');
+      header.append(el('h3','',labels[kind]));
+      if(filter==='group')header.append(sourceMark(rows[0].source,this.name(rows[0].source),true));
+      const grid=el('div','record-grid recommendation-grid');grid.setAttribute('role','list');grid.setAttribute('aria-label',labels[kind]);
+      const more=el('button','quiet','Ver más');more.type='button';
+      section.append(header,grid,more);root.append(section);
+      let offset=0;
+      const append=count=>{
+        for(const row of rows.slice(offset,offset+count)){
+          const card=RecordCards.card(row);card.setAttribute('role','listitem');grid.append(card);
+        }
+        offset=Math.min(rows.length,offset+count);more.hidden=offset===rows.length;
+      };
+      const limits=this.visibleLimits??=new Map();
+      append(limits.get(key)||24);
+      more.onclick=()=>{append(24);limits.set(key,offset);};
+    }
   },
   async openReference(item,stream=false){
     if(item.source!=='qobuz')return openPreview({url:item.url});
     const q=item.url.match(/\/track\/(?:[^/?]+\/)?(\d+)(?:[/?#]|$)/);
-    const album=item.url.match(/\/album\/(?:[^/?]+\/)?([A-Za-z0-9]+)(?:[/?#]|$)/);
-    if(album){
-      const result=await api('/api/sources/qobuz/reference?album='+encodeURIComponent(album[1])).catch(()=>null);
-      if(result?.album)return openPreview({type:'album',id:result.album});
+    const collection=item.url.match(/\/(album|playlist)\/(?:[^/?]+\/)?([A-Za-z0-9]+)(?:[/?#]|$)/);
+    if(collection)return openPreview({url:item.url,type:collection[1]});
+    if(q){
+      if(!stream)return openPreview({url:item.url,type:'song'});
+      const token=++Player.sequence,rev=Profile.revision;
+      try{
+        const track=await api('/api/qobuz/play/'+q[1]);
+        if(rev!==Profile.revision||token!==Player.sequence)return;
+        if(track.source==='youtube')toast('Reproduciendo desde YouTube Music.');
+        return Player.stream({...track,downloadReference:item.url});
+      }catch(e){if(rev===Profile.revision&&token===Player.sequence)toast(e.message);}
+      return;
     }
-    if(q){const data=await api('/api/sources/qobuz/reference?id='+encodeURIComponent(q[1])).catch(()=>null);
-      if(data?.track)return stream?Player.stream({...item,id:data.track,reference:false}):openPreview({type:'song',id:data.track});}
+    $('ref-tracks').replaceChildren();$('ref-search').hidden=false;
     this.reference=item;$('ref-title').textContent=item.title;
-    $('ref-copy').textContent='Tu HTML guardó una referencia de Qobuz. Podés buscar las pistas disponibles en tu biblioteca o abrir la ficha original.';
+    $('ref-copy').textContent='Este enlace abre una ficha de Qobuz. Podés buscar las pistas disponibles en tu biblioteca o abrir la ficha original.';
     $('ref-site').href=item.url;$('ref-dialog').showModal();
   }
 };

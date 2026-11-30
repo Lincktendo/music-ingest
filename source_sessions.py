@@ -11,7 +11,7 @@ from Cryptodome.Cipher import AES
 from core import UserError
 
 COOKIE_HOSTS = {'youtube': {'youtube.com', 'www.youtube.com', 'music.youtube.com'},
-                'qobuz': {'qobuz.com', 'www.qobuz.com'}}
+                'qobuz': {'qobuz.com', 'www.qobuz.com', 'play.qobuz.com'}}
 COOKIE_NAME = re.compile(r"[!#$%&'*+.^_\x60|~0-9A-Za-z-]{1,128}\Z")
 COOKIE_VALUE = re.compile(r"[\x21-\x3a\x3c-\x7e]{1,8192}\Z")
 

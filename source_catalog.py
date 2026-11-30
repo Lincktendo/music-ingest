@@ -27,7 +27,8 @@ def clean_search_results(items, kind):
     for item in items:
         if not isinstance(item,dict) or item.get('type','song')!=expected:
             continue
-        if not str(item.get('title') or '').strip() or not item.get('cover'):
+        qobuz_link = item.get('source')=='qobuz' and item.get('reference') and provider(item.get('url',''))=='qobuz'
+        if not str(item.get('title') or '').strip() or not (item.get('cover') or qobuz_link):
             continue
         if item.get('is_preview') or item.get('is_available') is False:
             continue
@@ -35,13 +36,13 @@ def clean_search_results(items, kind):
             continue
         source=item.get('source','youtube')
         if expected=='song':
-            if not str(item.get('artist') or '').strip():
+            if not str(item.get('artist') or '').strip() and not qobuz_link:
                 continue
             if source=='youtube' and item.get('video_type') not in ('',None,'MUSIC_VIDEO_TYPE_ATV'):
                 continue
             if source not in ('youtube','qobuz') and not item.get('full_audio_verified'):
                 continue
-        if item.get('reference') and not item.get('full_audio_verified'):
+        if item.get('reference') and not (item.get('full_audio_verified') or qobuz_link):
             continue
         key=(source,item.get('id') or item.get('url'))
         if not key[1] or key in seen:
@@ -89,21 +90,27 @@ class PageLinks(HTMLParser):
         self.hint=''
 
     def handle_starttag(self,tag,attrs):
+        data=dict(attrs)
+        if tag=='img' and self.link:
+            self.hint=self.hint or data.get('alt') or ''
+            self.image=data.get('data-src') or data.get('src') or ''
         if tag!='a':
             return
-        data=dict(attrs)
+        self.image=''
         self.link=''
         self.parts=[]
         self.hint=data.get('title') or data.get('aria-label') or ''
         try:
             url=urljoin('https://'+DOMAINS.get(self.key,self.key)+'/',data.get('href') or '')
             u=urlsplit(url)
-            if provider(url)!=self.key or u.path.strip('/')=='' or len(self.items)>=200:
+            if provider(url)!=self.key or u.path.strip('/')=='' or (self.key!='qobuz' and len(self.items)>=200):
                 return
-            if self.key=='qobuz' and not re.search(r'/(album|track|artist|interpreter)/',u.path):
+            if self.key=='qobuz' and not re.search(r'/(album|track|artist|interpreter|playlist)/',u.path):
                 return
             if re.search(r'/(login|signup|settings|account|legal|terms|about|profile)(/|$)',u.path,re.I):
                 return
+            if self.key=='qobuz' and not u.netloc.startswith('play.') and re.fullmatch(r'/(album|track|artist)/[A-Za-z0-9]+/?',u.path):
+                u=u._replace(netloc='play.qobuz.com')
             self.link=urlunsplit(('https',u.hostname,u.path,'',''))
         except (ValueError,TypeError):
             pass
@@ -117,10 +124,13 @@ class PageLinks(HTMLParser):
             return
         name=' '.join((' '.join(self.parts).strip() or self.hint).split())[:180]
         if name:
+            image=self.image or self.items.get(self.link,{}).get('thumbnail','')
             path=urlsplit(self.link).path
-            kind='album' if '/album/' in path else 'artist' if '/artist/' in path or '/interpreter/' in path else 'song'
+            kind='playlist' if '/playlist/' in path else 'album' if '/album/' in path else 'artist' if '/artist/' in path or '/interpreter/' in path else 'song'
             self.items[self.link]={'id':'ref:'+sha256(self.link.encode()).hexdigest()[:32], 'url':self.link,
                                    'title':name,'artist':'','type':kind,'source':self.key,'reference':True}
+            if image:
+                self.items[self.link]['thumbnail']=image
         self.link=''
 
 
@@ -179,7 +189,7 @@ class SourceIndex:
     def imported(self,key,limit=250):
         with self.store.db() as db:
             total=db.execute('SELECT COUNT(*) FROM source_imports WHERE source=?',(key,)).fetchone()[0]
-            if total<=limit:
+            if limit is None or total<=limit:
                 rows=db.execute('SELECT metadata FROM source_imports WHERE source=? ORDER BY updated DESC,id',(key,)).fetchall()
             else:
                 # Keep recent additions visible and rotate through the archive daily.
@@ -248,6 +258,10 @@ class SourceIndex:
         with self.store.lock:
             if key not in self.active():
                 raise UserError('La fuente se eliminó.')
+            for item in parser.items.values():
+                image=item.pop('thumbnail','')
+                if image:
+                    item['cover']=self.store.catalog.cover([{'url':image}])
             self.merge_imports(key,list(parser.items.values()))
             self.sources.set_option('page:'+key,self.imported(key))
         return {'imported':len(parser.items)}
@@ -261,7 +275,7 @@ class SourceIndex:
         items=self.indexed()
         for key in self.active():
             if key!='youtube':
-                items.extend(self.imported(key))
+                items.extend(self.imported(key,limit=None if key=='qobuz' else 250))
         return items
 
     def get(self,ident):

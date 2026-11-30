@@ -62,6 +62,34 @@ class AccountsAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    async def test_qobuz_cookie_upload_validates_before_replacing_and_never_exposes_token(self):
+        from core import UserError
+        store=self.module.registry.get(self.lid)
+        src=store.sources
+        token='fixture_token_has_more_than_twenty_characters'
+        verified={'token':token,'method':'cookies'}
+        content='.qobuz.com\tTRUE\t/\tTRUE\t0\tqobuz-session\tfixture-session'
+        src.change_session('qobuz',content,verified_audio=verified)
+        revision=src.option('qobuz_revision')
+        endpoint='/api/sources/qobuz/cookies?library='+self.lid
+        with patch.object(src.audio,'authenticate',side_effect=UserError('Cookies rechazadas')):
+            rejected=await self.owner.put(endpoint,json={'content':content})
+        self.assertEqual(rejected.status_code,400)
+        self.assertEqual(src.vault.read('qobuz_audio_session'),verified)
+        self.assertEqual(src.option('qobuz_revision'),revision)
+        with patch.object(src.audio,'authenticate',return_value=verified) as authenticate:
+            for client in (self.friend,self.stranger):
+                self.assertEqual((await client.put(endpoint,json={'content':content})).status_code,403)
+            authenticate.assert_not_called()
+            ok=await self.owner.put(endpoint,json={'content':content})
+        self.assertEqual(ok.status_code,200)
+        self.assertTrue(ok.json()['qobuz_audio'])
+        self.assertNotIn(token,ok.text)
+        self.assertNotIn('fixture-session',ok.text)
+        self.assertNotEqual(src.option('qobuz_revision'),revision)
+        removed=await self.owner.post('/api/sources/qobuz/audio-session',json={})
+        self.assertIn(removed.status_code,(404,405))
+
     async def test_rotation_owner_only_and_credentials_redacted(self):
         await self.add_friend()
         endpoint='/api/rotation?library='+self.lid
@@ -148,11 +176,13 @@ class AccountsAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(imported.status_code, 200)
         catalog = self.module.catalog
         catalog.remember([SONG])
-        with patch.object(catalog, 'search', return_value={'items': [SONG]}):
+        with patch.object(catalog, 'search', return_value={'items': [SONG]}), patch('qobuz_catalog.search',return_value=[]):
             found = (await self.owner.get('/api/search?q=horizonte')).json()['items']
         self.assertEqual([(t['id'],t['output_format']) for t in found], [(SONG['id'],'flac')])
         preview = await self.owner.post('/api/preview', json={'type':'song','id':QID})
         self.assertEqual(preview.json()['tracks'][0]['output_format'],'flac')
+        linked = await self.owner.post('/api/preview',json={'url':'https://play.qobuz.com/track/171'})
+        self.assertEqual([(t['id'],t['output_format']) for t in linked.json()['tracks']],[(QID,'flac')])
         private = await self.stranger.post('/api/preview', json={'type':'song','id':QID})
         self.assertEqual(private.status_code, 400)
         result = await self.owner.post('/api/jobs', json={'tracks':[{'id':SONG['id'],'expected_format':'flac'}]})

@@ -63,7 +63,9 @@ class HomeRecordings:
                         matches.append(item)
                     continue
                 if row.get('source','youtube')!='youtube' or not VIDEO_ID.fullmatch(row.get('id','')):
-                    if row.get('source','youtube')!='youtube' and row.get('type','song') in ('song','album') and row.get('cover') and row.get('source') not in ('vimeo.com','dailymotion.com'):
+                    if row.get('source')=='qobuz' and row.get('reference'):
+                        matches.append(row)
+                    elif row.get('source','youtube')!='youtube' and row.get('type','song') in ('song','album') and (row.get('cover') or (row.get('source')=='qobuz' and row.get('reference'))) and row.get('source') not in ('vimeo.com','dailymotion.com'):
                         matches.append(row)
                     continue
                 if row.get('type','song')!='song':
